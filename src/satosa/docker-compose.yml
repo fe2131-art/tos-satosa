@@ -1,0 +1,185 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official Docker Hub image
+    # satosa (library/satosa),
+    # version-pinned to the
+    # 8.6.0-alpine tag for amd64
+    # and arm64 (verified from the
+    # Docker Hub API), not latest.
+    # The image is bundled
+    # unmodified. SATOSA is
+    # Apache-2.0 licensed
+    # (upstream LICENSE bundled
+    # verbatim as
+    # upstream-LICENSE.txt), and
+    # the SATOSA name is a
+    # trademark of its owner (see
+    # the .lang, disclosed in all
+    # 26 languages). It is an
+    # authentication protocol
+    # translation proxy (SAML2,
+    # OpenID Connect, OAuth2) in
+    # one container, with no
+    # external database.
+    image: satosa:8.6.0-alpine
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The app data folder's data/
+    # subfolder is mounted at
+    # /etc/satosa, the image's
+    # configuration directory: it
+    # holds proxy_conf.yaml,
+    # plugins/, internal_
+    # attributes.yaml, the
+    # generated backend/frontend
+    # RSA key pairs and the
+    # generated SAML metadata
+    # (backend.xml/frontend.xml).
+    # An empty folder is safe:
+    # first start generates the
+    # whole configuration and
+    # fresh keys (verified live).
+    # Privacy: your configuration,
+    # signing keys, metadata and
+    # logs stay in the app data
+    # folder; anyone who can read
+    # that folder can read the
+    # signing keys and the state
+    # encryption key, so protect
+    # and back it up. Deleting the
+    # app data folder deletes all
+    # configuration and keys
+    # (disclosed in all 26
+    # languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/etc/satosa
+    # SAML2 protocol endpoints on
+    # one port: http://<NAS>:
+    # 18584/ (8080 inside the
+    # container), IdP metadata at
+    # /Saml2IDP/proxy.xml, SP
+    # metadata at /Saml2/
+    # proxy_saml2_backend.xml and
+    # a heartbeat at /ping. There
+    # is no admin web UI and no
+    # sign-in; authentication is
+    # delegated to the identity
+    # providers you configure.
+    # The HTTP is unencrypted:
+    # put it behind an HTTPS
+    # reverse proxy for real use,
+    # use this port only on a
+    # trusted LAN and never
+    # expose it directly to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages).
+    ports:
+      - "18584:8080"
+    # No secret is written in this
+    # file and no fixed credential
+    # is packaged: on first start
+    # the upstream entrypoint
+    # generates a random 32
+    # character state encryption
+    # key in proxy_conf.yaml and
+    # fresh 2048-bit RSA backend
+    # and frontend key pairs
+    # (verified live; the fixed
+    # example key from upstream
+    # is replaced and absent).
+    # Before real use, edit the
+    # generated configuration in
+    # the app data folder: set
+    # BASE in proxy_conf.yaml to
+    # your public HTTPS base URL
+    # (replacing the generated
+    # https://example.com
+    # placeholder and the example
+    # organisation, contact and
+    # static-attribute values),
+    # add your service provider
+    # and identity provider
+    # metadata, then delete
+    # backend.xml and
+    # frontend.xml and restart so
+    # the SAML metadata is
+    # regenerated. Third-party
+    # API disclosure: no analytics
+    # or telemetry; by default
+    # the SAML2 backend uses the
+    # SeamlessAccess discovery
+    # service (service.
+    # seamlessaccess.org) by
+    # redirecting the user's
+    # browser during IdP
+    # discovery, and during
+    # sign-in flows it contacts
+    # the identity providers and
+    # service providers you
+    # configure, exchanging the
+    # SAML/OIDC messages and user
+    # attributes those flows
+    # require (disclosed in the
+    # .lang in all 26 languages).
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - HOME=/etc/satosa
+    # user: "0:0" is DELIBERATE for
+    # the entrypoint wrapper only:
+    # the wrapper hands /etc/
+    # satosa to uid 1000 (the
+    # image's own unprivileged
+    # satosa user; a freshly
+    # created, root-owned app
+    # data folder would otherwise
+    # be unwritable for it), then
+    # drops privileges with
+    # setpriv and SATOSA itself,
+    # including the upstream
+    # configuration and key
+    # generation, runs as uid
+    # 1000. The wrapper also
+    # tightens proxy_conf.yaml
+    # (which holds the generated
+    # state encryption key) and
+    # the private keys to mode
+    # 600 on every start. This
+    # root exemption is disclosed
+    # in the .lang in all 26
+    # languages.
+    user: "0:0"
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        chown -R 1000:1000 /etc/satosa
+        exec setpriv --reuid=1000 --regid=1000 --clear-groups /bin/bash -c '
+          set -e
+          . /usr/local/bin/docker-entrypoint.sh
+          docker_setup_env
+          docker_create_config
+          docker_pprint_metadata
+          chmod 600 proxy_conf.yaml backend.key frontend.key
+          exec gunicorn -b0.0.0.0:8080 satosa.wsgi:app'
+    # Healthcheck: the upstream
+    # ping frontend must answer on
+    # loopback. wget ships in the
+    # image (verified live).
+    # Proxy variables are unset
+    # first so the probe always
+    # goes directly to loopback.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null --timeout=5 http://127.0.0.1:8080/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 18584
+    protocol: http
