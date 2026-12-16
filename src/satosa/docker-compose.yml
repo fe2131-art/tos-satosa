@@ -127,37 +127,30 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - HOME=/etc/satosa
-    # user: "0:0" is DELIBERATE for
-    # the entrypoint wrapper only:
-    # the wrapper hands /etc/
-    # satosa to uid 1000 (the
+    # Non-root (V1 rectification):
+    # the wrapper runs the
+    # upstream configuration and
+    # key generation in /etc/
+    # satosa (the app data
+    # folder, which the installer
+    # gives to uid 1000, the
     # image's own unprivileged
-    # satosa user; a freshly
-    # created, root-owned app
-    # data folder would otherwise
-    # be unwritable for it), then
-    # drops privileges with
-    # setpriv and SATOSA itself,
-    # including the upstream
-    # configuration and key
-    # generation, runs as uid
-    # 1000. The wrapper also
-    # tightens proxy_conf.yaml
-    # (which holds the generated
-    # state encryption key) and
-    # the private keys to mode
-    # 600 on every start. This
-    # root exemption is disclosed
-    # in the .lang in all 26
-    # languages.
-    user: "0:0"
+    # satosa user) and SATOSA
+    # itself runs as uid 1000,
+    # never as root. The wrapper
+    # also tightens
+    # proxy_conf.yaml (which
+    # holds the generated state
+    # encryption key) and the
+    # private keys to mode 600
+    # on every start.
+    user: "1000:1000"
     entrypoint:
       - /bin/bash
       - -c
       - |
         set -e
-        chown -R 1000:1000 /etc/satosa
-        exec setpriv --reuid=1000 --regid=1000 --clear-groups /bin/bash -c '
+        exec /bin/bash -c '
           set -e
           . /usr/local/bin/docker-entrypoint.sh
           docker_setup_env
